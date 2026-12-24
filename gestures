@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# CLI controller for Omarchy Hand Gestures
+set -euo pipefail
+
+SERVICE="omarchy-gestures.service"
+DIR="/home/sai-eshwar/.gemini/antigravity/scratch/omarchy-gestures"
+CMD="${1:-help}"
+
+notify() {
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -t 1600 "Omarchy Gestures" "$1" >/dev/null 2>&1 || true
+  fi
+}
+
+case "$CMD" in
+  start)
+    systemctl --user start "$SERVICE"
+    notify "ON (Started)"
+    echo "Omarchy Gestures: STARTED"
+    ;;
+  stop)
+    systemctl --user stop "$SERVICE"
+    notify "OFF (Stopped)"
+    echo "Omarchy Gestures: STOPPED (webcam released)"
+    ;;
+  restart)
+    systemctl --user restart "$SERVICE"
+    notify "Restarted"
+    echo "Omarchy Gestures: RESTARTED"
+    ;;
+  toggle)
+    if systemctl --user is-active --quiet "$SERVICE"; then
+      systemctl --user stop "$SERVICE"
+      notify "OFF (Paused)"
+      echo "Omarchy Gestures: OFF"
+    else
+      systemctl --user start "$SERVICE"
+      notify "ON (Active)"
+      echo "Omarchy Gestures: ON"
+    fi
+    ;;
+  status)
+    if systemctl --user is-active --quiet "$SERVICE"; then
+      echo "Status:   RUNNING (active)"
+    else
+      echo "Status:   STOPPED (inactive)"
+    fi
+    echo "Autostart: $(systemctl --user is-enabled "$SERVICE" 2>/dev/null || echo disabled)"
+    echo ""
+    systemctl --user status "$SERVICE" --no-pager -n 6 2>&1 || true
+    ;;
+  logs)
+    shift || true
+    journalctl --user -u "$SERVICE" -f "$@"
+    ;;
+  preview)
+    WAS_ACTIVE=0
+    if systemctl --user is-active --quiet "$SERVICE"; then
+      WAS_ACTIVE=1
+      systemctl --user stop "$SERVICE"
+    fi
+    echo "Launching live HUD preview (Safe Mode — press Q to quit)..."
+    "$DIR/.venv/bin/python" "$DIR/controller.py" || true
+    if (( WAS_ACTIVE )); then
+      systemctl --user start "$SERVICE"
+      echo "Background service resumed."
+    fi
+    ;;
+  enable)
+    systemctl --user enable --now "$SERVICE"
+    echo "Omarchy Gestures: ENABLED on login & started"
+    ;;
+  disable)
+    systemctl --user disable --now "$SERVICE"
+    echo "Omarchy Gestures: DISABLED on login & stopped"
+    ;;
+  list)
+    cat <<'EOF'
+Omarchy Hand Gestures — Core 11 Cheat Sheet
+-------------------------------------------
+  ☝️  1 Finger Up          -> Mute / Unmute
+  ✋  Open 5-Finger Palm   -> Play / Pause (YouTube / MPRIS)
+  👍  Thumbs Up            -> Volume +10% (hold to repeat)
+  👎  Thumbs Down          -> Volume -10% (hold to repeat)
+  👈  Point Left           -> Left Workspace (3 -> 2 -> 1)
+  👉  Point Right          -> Right Workspace (1 -> 2 -> 3)
+  🤙  Shaka ("Call Me")    -> Toggle Voice Transcript (Dictation)
+  👌  OK Sign              -> Press Enter / Submit
+  ✌️  Peace / V-Sign       -> Focus / Open Antigravity AI Agent
+  ❌  Crossed Wrists (X)   -> Lock Screen
+  👐  Both Hands Close x2  -> Shutdown (5s cancelable countdown)
+
+  Hotkey Toggle: Super + Shift + H
+EOF
+    ;;
+  help|-h|--help)
+    cat <<'EOF'
+Usage: gestures <command>
+
+Commands:
+  start      Start the background gesture controller
+  stop       Stop the controller (releases webcam immediately)
+  restart    Restart the controller
+  toggle     Toggle ON / OFF (same as Super + Shift + H)
+  status     Show running state, autostart status, and recent logs
+  logs       Stream live gesture detection logs (Ctrl+C to exit)
+  preview    Open live webcam HUD window (pauses service, resumes on Q)
+  enable     Enable auto-start on login and start now
+  disable    Disable auto-start on login and stop now
+  list       Show the Core 11 gestures cheat sheet
+EOF
+    ;;
+  *)
+    echo "Unknown command: $CMD (run 'gestures help')" >&2
+    exit 1
+    ;;
+esac

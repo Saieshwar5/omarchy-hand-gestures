@@ -43,6 +43,30 @@ curl -fsSL -o models/hand_landmarker.task \
 systemctl --user enable --now omarchy-gestures.service
 ```
 
+### CLI Control (`gestures`)
+
+Install the CLI helper onto your `PATH`:
+
+```bash
+chmod +x gestures
+ln -sf "$(pwd)/gestures" ~/.local/bin/gestures
+```
+
+Then control the service from any terminal:
+
+```bash
+gestures start     # Start background controller
+gestures stop      # Stop controller & free webcam
+gestures restart   # Restart controller
+gestures toggle    # Toggle ON / OFF
+gestures status    # Show service & autostart status
+gestures logs      # Stream live detections
+gestures preview   # Open live webcam HUD (resumes service on Q)
+gestures list      # Print the 11-gesture cheat sheet
+gestures enable    # Enable autostart on boot
+gestures disable   # Disable autostart on boot
+```
+
 ### Hyprland Toggle Binding (`~/.config/hypr/bindings.lua`)
 
 ```lua
