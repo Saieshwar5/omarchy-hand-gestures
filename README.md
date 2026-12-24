@@ -8,21 +8,23 @@ Always-on, hands-free webcam gesture controller built specifically for **Omarchy
 - **Brain 1 — Instant `0.2s` Static Pose MLP (`models/static_pose_v4.onnx`):** Single-frame classifier with a 6-frame (~0.20s) sliding vote for instant, zero-blur static poses. Uses **release-to-retrigger** for toggles and smooth **hold-to-repeat** for steppers.
 - **Brain 2 — Deliberate `1.0s` Motion Net (`models/dynamic_motion_v4.onnx`):** 1D-CNN + BiGRU sequence model dedicated to safety-critical dynamic Shutdown (with a 5-second cancelable countdown).
 
-## Core 11 Reliable Gestures
+## Core 13 Reliable Gestures
 
 | # | Gesture | Action | Omarchy / Hyprland Command |
 | :-: | :--- | :--- | :--- |
 | **1** | `☝️` **1 Index Finger Up** | Mute / Unmute | `omarchy-audio-output-volume mute-toggle` |
 | **2** | `✋` **Open 5-Finger Palm** | Play / Pause *(YouTube / Chrome / Spotify)* | Native D-Bus MPRIS `PlayPause` |
-| **3** | `👍` **Thumbs Up** | Volume `+10%` *(hold to repeat)* | `omarchy-audio-output-volume +10` |
-| **4** | `👎` **Thumbs Down** | Volume `-10%` *(hold to repeat)* | `omarchy-audio-output-volume -10` |
-| **5** | `👈` **Point Horizontally Left** | Left Workspace (`3 → 2 → 1`) | `hyprctl dispatch 'hl.dsp.focus({ workspace = "N-1" })'` |
-| **6** | `👉` **Point Horizontally Right** | Right Workspace (`1 → 2 → 3`) | `hyprctl dispatch 'hl.dsp.focus({ workspace = "N+1" })'` |
-| **7** | `🤙` **Shaka ("Call Me")** | Toggle Voice Transcript / Dictation | `omarchy-dictation toggle` |
-| **8** | `👌` **OK Sign** | Press Enter / Submit Prompt | `wtype -k Return` |
-| **9** | `✌️` **Peace / V-Sign** | Focus / Open AI Agent *(Antigravity)* | `omarchy-launch-or-focus ^antigravity$ antigravity` |
-| **10** | **Crossed Wrists (`X`)** | Lock Screen | `omarchy system lock` |
-| **11** | **Both Hands Open → Close ×2** | Shutdown *(5s cancelable countdown)* | `omarchy system shutdown` |
+| **3** | `👍` **1 Hand Thumbs Up** | Volume `+10%` *(hold to repeat)* | `omarchy-audio-output-volume +10` |
+| **4** | `👎` **1 Hand Thumbs Down** | Volume `-10%` *(hold to repeat)* | `omarchy-audio-output-volume -10` |
+| **5** | `👍👍` **2 Hands Thumbs Up** | Brightness `+10%` *(hold to repeat)* | `omarchy-brightness-display +10%` |
+| **6** | `👎👎` **2 Hands Thumbs Down** | Brightness `-10%` *(hold to repeat)* | `omarchy-brightness-display 10%-` |
+| **7** | `👈` **Point Horizontally Left** | Left Workspace (`3 → 2 → 1`) | `hyprctl dispatch 'hl.dsp.focus({ workspace = "N-1" })'` |
+| **8** | `👉` **Point Horizontally Right** | Right Workspace (`1 → 2 → 3`) | `hyprctl dispatch 'hl.dsp.focus({ workspace = "N+1" })'` |
+| **9** | `🤙` **Shaka ("Call Me")** | Toggle Voice Transcript / Dictation | `omarchy-dictation toggle` |
+| **10** | `👌` **OK Sign** | Press Enter / Submit Prompt | `wtype -k Return` |
+| **11** | `✌️` **Peace / V-Sign** | Focus / Open AI Agent *(Antigravity)* | `omarchy-launch-or-focus ^antigravity$ antigravity` |
+| **12** | **Crossed Wrists (`X`)** | Lock Screen | `omarchy system lock` |
+| **13** | **Both Hands Open → Close ×2** | Shutdown *(5s cancelable countdown)* | `omarchy system shutdown` |
 
 ## Quick Setup (Omarchy)
 

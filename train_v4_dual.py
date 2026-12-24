@@ -26,7 +26,7 @@ np.random.seed(SEED)
 torch.manual_seed(SEED)
 torch.set_num_threads(8)
 
-# 11 Static classes: neutral + 10 core ultra-reliable static poses
+# 13 Static classes: neutral + 12 core ultra-reliable static poses (including Brightness Up/Down)
 STATIC_SPECS = [
     ("00_neutral", "00_neutral"),
     ("03_lock", "03_lock"),
@@ -34,6 +34,8 @@ STATIC_SPECS = [
     ("07_mute", "07_mute"),
     ("08_vol_up", "08_vol_up"),
     ("09_vol_down", "09_vol_down"),
+    ("10_bri_up", "10_bri_up"),
+    ("11_bri_down", "11_bri_down"),
     ("18_open_agent", "18_open_agent"),
     ("19_transcript", "19_transcript"),
     ("20_enter_submit", "20_enter_submit"),
@@ -49,7 +51,7 @@ DYNAMIC_SPECS = [
 
 DYNAMIC_HARD_NEG_FOLDERS = [
     "03_lock", "06_play_pause", "07_mute",
-    "08_vol_up", "09_vol_down",
+    "08_vol_up", "09_vol_down", "10_bri_up", "11_bri_down",
     "18_open_agent", "19_transcript", "20_enter_submit",
     "21_point_left", "22_point_right",
 ]

@@ -76,12 +76,14 @@ case "$CMD" in
     ;;
   list)
     cat <<'EOF'
-Omarchy Hand Gestures — Core 11 Cheat Sheet
+Omarchy Hand Gestures — Core 13 Cheat Sheet
 -------------------------------------------
   ☝️  1 Finger Up          -> Mute / Unmute
   ✋  Open 5-Finger Palm   -> Play / Pause (YouTube / MPRIS)
-  👍  Thumbs Up            -> Volume +10% (hold to repeat)
-  👎  Thumbs Down          -> Volume -10% (hold to repeat)
+  👍  1 Hand Thumbs Up     -> Volume +10% (hold to repeat)
+  👎  1 Hand Thumbs Down   -> Volume -10% (hold to repeat)
+  👍👍 2 Hands Thumbs Up    -> Brightness +10% (hold to repeat)
+  👎👎 2 Hands Thumbs Down  -> Brightness -10% (hold to repeat)
   👈  Point Left           -> Left Workspace (3 -> 2 -> 1)
   👉  Point Right          -> Right Workspace (1 -> 2 -> 3)
   🤙  Shaka ("Call Me")    -> Toggle Voice Transcript (Dictation)

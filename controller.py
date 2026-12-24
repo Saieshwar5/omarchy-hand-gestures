@@ -44,6 +44,8 @@ STATIC_CLASSES = [
     "07_mute",
     "08_vol_up",
     "09_vol_down",
+    "10_bri_up",
+    "11_bri_down",
     "18_open_agent",
     "19_transcript",
     "20_enter_submit",
@@ -65,6 +67,8 @@ STATIC_THRESH = {
     "07_mute": 0.88,
     "08_vol_up": 0.88,
     "09_vol_down": 0.88,
+    "10_bri_up": 0.86,
+    "11_bri_down": 0.86,
     "18_open_agent": 0.92,
     "19_transcript": 0.90,
     "20_enter_submit": 0.90,
@@ -76,11 +80,13 @@ STATIC_THRESH = {
 HOLD_REPEAT_INTERVAL = {
     "08_vol_up": 0.50,
     "09_vol_down": 0.50,
+    "10_bri_up": 0.50,
+    "11_bri_down": 0.50,
     "21_point_left": 0.65,
     "22_point_right": 0.65,
 }
 
-TWO_HAND_STATIC = {"03_lock"}
+TWO_HAND_STATIC = {"03_lock", "10_bri_up", "11_bri_down"}
 
 
 class AudioFeedback:
@@ -234,6 +240,12 @@ def execute_static_action(cls_name: str, sfx: AudioFeedback, dry_run: bool):
     elif cls_name == "09_vol_down":
         sfx.play("click")
         run_cmd(["omarchy-audio-output-volume", "-10"], dry_run)
+    elif cls_name == "10_bri_up":
+        sfx.play("click")
+        run_cmd(["omarchy-brightness-display", "+10%"], dry_run)
+    elif cls_name == "11_bri_down":
+        sfx.play("click")
+        run_cmd(["omarchy-brightness-display", "10%-"], dry_run)
     elif cls_name == "18_open_agent":
         sfx.play("mode")
         run_cmd(["omarchy-launch-or-focus", "^antigravity$", "antigravity"], dry_run)
