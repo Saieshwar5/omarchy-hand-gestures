@@ -1,0 +1,9 @@
+mediapipe>=0.10.20
+opencv-python>=4.9.0
+numpy>=1.26.0
+onnxruntime>=1.18.0
+# Optional (only needed for retraining):
+# torch
+# scikit-learn
+# onnx
+# onnxscript

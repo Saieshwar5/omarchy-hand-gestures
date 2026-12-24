@@ -1,0 +1,15 @@
+[Unit]
+Description=Omarchy Always-On Hand Gesture Controller
+After=graphical-session.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/omarchy-hand-gestures
+ExecStart=%h/omarchy-hand-gestures/.venv/bin/python -u %h/omarchy-hand-gestures/controller.py --no-window --enable-power
+Restart=always
+RestartSec=3
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,153 @@
+{
+  "feature_dim": 137,
+  "default_frames": 30,
+  "gestures": {
+    "00_neutral": {
+      "id": 0,
+      "name": "Neutral (Normal Life)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Normal sitting & standing activity: typing, mouse, drinking, scratching head, walking."
+    },
+    "01_shutdown": {
+      "id": 1,
+      "name": "Shutdown",
+      "engine": "ml",
+      "frames": 45,
+      "instruction": "Raise BOTH hands facing camera -> open & close into fists TWICE (x2)."
+    },
+    "02_sleep": {
+      "id": 2,
+      "name": "Sleep / Suspend",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Raise ONE hand facing camera -> open palm, then close firmly into a fist (x1)."
+    },
+    "03_lock": {
+      "id": 3,
+      "name": "Lock Screen",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Cross BOTH wrists in front of your chest forming a clear 'X'."
+    },
+    "06_play_pause": {
+      "id": 4,
+      "name": "Play / Pause",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE open 5-finger palm straight at camera like a 'Stop' sign."
+    },
+    "07_mute": {
+      "id": 5,
+      "name": "Mute / Unmute",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE index finger pointing straight up ('Shhh'), other fingers curled."
+    },
+    "08_vol_up": {
+      "id": 6,
+      "name": "Volume Up (+10%)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE hand THUMBS UP clearly facing the camera."
+    },
+    "09_vol_down": {
+      "id": 7,
+      "name": "Volume Down (-10%)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE hand THUMBS DOWN clearly facing the camera."
+    },
+    "10_bri_up": {
+      "id": 8,
+      "name": "Brightness Up (+10%)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold BOTH hands THUMBS UP clearly facing the camera."
+    },
+    "11_bri_down": {
+      "id": 9,
+      "name": "Brightness Down (-10%)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold BOTH hands THUMBS DOWN clearly facing the camera."
+    },
+    "12_ws_next": {
+      "id": 10,
+      "name": "Next Workspace",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Bold full-hand sweep from RIGHT to LEFT across the frame (like flipping a page)."
+    },
+    "13_ws_prev": {
+      "id": 11,
+      "name": "Previous Workspace",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Bold full-hand sweep from LEFT to RIGHT across the frame."
+    },
+    "14_win_next": {
+      "id": 12,
+      "name": "Switch / Highlight Window",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Point ONE index finger sideways and flick crisply horizontally."
+    },
+    "15_maximize": {
+      "id": 13,
+      "name": "Zoom In / Maximize Window",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Start with BOTH hands close together at chest -> on GO, pull them smoothly APART to shoulder width."
+    },
+    "16_zoom_toggle": {
+      "id": 14,
+      "name": "Close Active Window",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE hand ROCK / HORNS sign (index + pinky up, middle + ring curled)."
+    },
+    "17_close_win": {
+      "id": 15,
+      "name": "Zoom Out / See All Windows",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Start with BOTH hands wide at shoulder width -> on GO, push them smoothly TOGETHER toward center chest."
+    },
+    "18_open_agent": {
+      "id": 16,
+      "name": "Open / Focus AI Agent",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE hand PEACE / 'V' sign (index + middle spread in a V)."
+    },
+    "19_transcript": {
+      "id": 17,
+      "name": "Voice Transcript (Dictation)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE hand SHAKA / 'Call Me' sign (thumb + pinky out, middle 3 curled)."
+    },
+    "20_enter_submit": {
+      "id": 18,
+      "name": "Submit / Press Enter",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE hand OK sign (thumb + index circle, other 3 fingers up)."
+    },
+    "21_point_left": {
+      "id": 19,
+      "name": "Point Left (Left Workspace / Prev Window)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE index finger pointing HORIZONTALLY LEFT (other fingers curled)."
+    },
+    "22_point_right": {
+      "id": 20,
+      "name": "Point Right (Right Workspace / Next Window)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Hold ONE index finger pointing HORIZONTALLY RIGHT (other fingers curled)."
+    }
+  }
+}
