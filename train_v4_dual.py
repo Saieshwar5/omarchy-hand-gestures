@@ -71,10 +71,26 @@ def resample_30(arr: np.ndarray, T: int = 30) -> np.ndarray:
     return arr.astype(np.float32)
 
 
-def augment_static_frame(vec: np.ndarray) -> np.ndarray:
+# Classes safe to mirror horizontally (Left <-> Right hand + flip X) to double both-hand accuracy!
+MIRROR_SAFE_CIDS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}  # all except 11 (21_point_left) & 12 (22_point_right)
+
+
+def augment_static_frame(vec: np.ndarray, cid: int) -> np.ndarray:
     v = vec.copy()
+    # Horizontal mirror (swap Left 0:63 <-> Right 63:126, flip x -> -x, swap presence flags)
+    if cid in MIRROR_SAFE_CIDS and random.random() < 0.50:
+        left = v[:63].reshape(21, 3).copy()
+        right = v[63:126].reshape(21, 3).copy()
+        left[:, 0] *= -1.0
+        right[:, 0] *= -1.0
+        v[:63] = right.reshape(63)
+        v[63:126] = left.reshape(63)
+        v[126] *= -1.0  # inter_hand dx flips sign (and L<->R swap)
+        v[127] *= -1.0
+        v[128] *= -1.0
+        v[129], v[130] = v[130], v[129]
     if random.random() < 0.65:
-        ang = math.radians(random.uniform(-10, 10))
+        ang = math.radians(random.uniform(-12, 12))
         ca, sa = math.cos(ang), math.sin(ang)
         for off in (0, 63):
             h = v[off : off + 63].reshape(21, 3)
@@ -83,10 +99,10 @@ def augment_static_frame(vec: np.ndarray) -> np.ndarray:
             h[:, 1] = sa * x_ + ca * y_
             v[off : off + 63] = h.reshape(63)
     if random.random() < 0.70:
-        v[:129] *= random.uniform(0.90, 1.10)
+        v[:129] *= random.uniform(0.88, 1.12)
     if random.random() < 0.70:
         mask = (np.abs(v[:129]) > 1e-6).astype(np.float32)
-        v[:129] += np.random.normal(0, 0.015, size=129).astype(np.float32) * mask
+        v[:129] += np.random.normal(0, 0.016, size=129).astype(np.float32) * mask
     return v
 
 
@@ -99,9 +115,10 @@ class StaticFrameDataset(Dataset):
 
     def __getitem__(self, i):
         v = self.X[i]
+        cid = int(self.y[i])
         if self.train:
-            v = augment_static_frame(v)
-        return torch.from_numpy(v), torch.tensor(self.y[i], dtype=torch.long)
+            v = augment_static_frame(v, cid)
+        return torch.from_numpy(v), torch.tensor(cid, dtype=torch.long)
 
 
 class StaticPoseMLP(nn.Module):

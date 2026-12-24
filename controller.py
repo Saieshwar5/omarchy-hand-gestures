@@ -62,30 +62,31 @@ SEQ_LEN = 30
 STATIC_VOTE_WINDOW = 6  # ~0.20s at 30 FPS
 
 STATIC_THRESH = {
-    "03_lock": 0.93,
-    "06_play_pause": 0.96,
-    "07_mute": 0.88,
-    "08_vol_up": 0.88,
-    "09_vol_down": 0.88,
-    "10_bri_up": 0.86,
-    "11_bri_down": 0.86,
-    "18_open_agent": 0.92,
-    "19_transcript": 0.90,
-    "20_enter_submit": 0.90,
-    "21_point_left": 0.86,
-    "22_point_right": 0.86,
+    "03_lock": 0.92,
+    "06_play_pause": 0.95,
+    "07_mute": 0.86,
+    "08_vol_up": 0.78,
+    "09_vol_down": 0.78,
+    "10_bri_up": 0.84,
+    "11_bri_down": 0.84,
+    "18_open_agent": 0.90,
+    "19_transcript": 0.88,
+    "20_enter_submit": 0.88,
+    "21_point_left": 0.84,
+    "22_point_right": 0.84,
 }
 
 # Steppers repeat smoothly while held; toggles use Release-to-Retrigger
 HOLD_REPEAT_INTERVAL = {
-    "08_vol_up": 0.50,
-    "09_vol_down": 0.50,
-    "10_bri_up": 0.50,
-    "11_bri_down": 0.50,
+    "08_vol_up": 0.45,
+    "09_vol_down": 0.45,
+    "10_bri_up": 0.45,
+    "11_bri_down": 0.45,
     "21_point_left": 0.65,
     "22_point_right": 0.65,
 }
 
+ONE_HAND_STATIC = {"08_vol_up", "09_vol_down"}
 TWO_HAND_STATIC = {"03_lock", "10_bri_up", "11_bri_down"}
 
 
@@ -419,13 +420,19 @@ def main():
                         if latched_toggle is not None:
                             if stat_top != latched_toggle or stat_prob < 0.65:
                                 release_frames += 1
-                                if release_frames >= 4:
+                                if release_frames >= 8:
                                     latched_toggle = None
                                     release_frames = 0
                             else:
                                 release_frames = 0
 
-                        valid_hands = (status["num_hands"] == 2) if (stat_top in TWO_HAND_STATIC) else True
+                        if stat_top in TWO_HAND_STATIC:
+                            valid_hands = (status["num_hands"] == 2)
+                        elif stat_top in ONE_HAND_STATIC:
+                            valid_hands = (status["num_hands"] == 1)
+                        else:
+                            valid_hands = True
+
                         if stat_top != "00_neutral" and valid_hands and stat_prob >= STATIC_THRESH[stat_top]:
                             if stat_top in HOLD_REPEAT_INTERVAL:
                                 if now - last_static_fire.get(stat_top, 0.0) >= HOLD_REPEAT_INTERVAL[stat_top]:
@@ -434,7 +441,8 @@ def main():
                                     last_banner = f"{stat_top} ({stat_prob*100:.0f}%)"
                                     banner_until = now + 1.2
                             else:
-                                if latched_toggle != stat_top and (now - last_static_fire.get(stat_top, 0.0) >= 0.7):
+                                min_cd = 2.0 if stat_top == "19_transcript" else 0.8
+                                if latched_toggle != stat_top and (now - last_static_fire.get(stat_top, 0.0) >= min_cd):
                                     execute_static_action(stat_top, sfx, args.dry_run)
                                     last_static_fire[stat_top] = now
                                     latched_toggle = stat_top
