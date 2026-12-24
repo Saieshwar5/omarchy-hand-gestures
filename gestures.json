@@ -148,6 +148,27 @@
       "engine": "ml",
       "frames": 30,
       "instruction": "Hold ONE index finger pointing HORIZONTALLY RIGHT (other fingers curled)."
+    },
+    "23_sweep_up": {
+      "id": 21,
+      "name": "Sweep Up (Window above)",
+      "engine": "stroke",
+      "frames": 40,
+      "instruction": "Open palm at chest -> on GO sweep UP to forehead, then relax hand down slowly."
+    },
+    "24_sweep_down": {
+      "id": 22,
+      "name": "Sweep Down (Window below)",
+      "engine": "stroke",
+      "frames": 40,
+      "instruction": "Open palm at forehead -> on GO sweep DOWN to chest, then relax."
+    },
+    "25_screenshot": {
+      "id": 23,
+      "name": "Screenshot (Two-hand camera frame)",
+      "engine": "ml",
+      "frames": 30,
+      "instruction": "Both hands make an L (thumb + index) forming a rectangle frame. Hold steady."
     }
   }
 }

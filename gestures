@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CLI controller for Omarchy Hand Gestures
+# CLI controller for Omarchy Hand Gestures (V4 Final)
 set -euo pipefail
 
 SERVICE="omarchy-gestures.service"
@@ -59,11 +59,35 @@ case "$CMD" in
       WAS_ACTIVE=1
       systemctl --user stop "$SERVICE"
     fi
-    echo "Launching live HUD preview (Safe Mode — press Q to quit)..."
+    echo "Launching live Debug HUD (Safe Mode — trails + rejection reasons — press Q to quit)..."
     "$DIR/.venv/bin/python" "$DIR/controller.py" || true
     if (( WAS_ACTIVE )); then
       systemctl --user start "$SERVICE"
       echo "Background service resumed."
+    fi
+    ;;
+  test)
+    "$DIR/.venv/bin/python" "$DIR/test_strokes.py"
+    ;;
+  calibrate)
+    WAS_ACTIVE=0
+    if systemctl --user is-active --quiet "$SERVICE"; then
+      WAS_ACTIVE=1
+      systemctl --user stop "$SERVICE"
+    fi
+    "$DIR/.venv/bin/python" "$DIR/calibrate_strokes.py" || true
+    if (( WAS_ACTIVE )); then
+      systemctl --user start "$SERVICE"
+      echo "Background service resumed with updated calibration."
+    fi
+    ;;
+  oops)
+    if systemctl --user is-active --quiet "$SERVICE"; then
+      systemctl --user kill -s SIGUSR1 "$SERVICE"
+      echo "Triggered black-box dump (last 4 seconds saved to $DIR/data_raw/_oops/)"
+    else
+      echo "Service is not running." >&2
+      exit 1
     fi
     ;;
   enable)
@@ -76,20 +100,30 @@ case "$CMD" in
     ;;
   list)
     cat <<'EOF'
-Omarchy Hand Gestures — Core 13 Cheat Sheet
--------------------------------------------
+Omarchy Hand Gestures — V4 Final Cheat Sheet
+--------------------------------------------
+NATURAL NAVIGATION (Workspace Mode -> Window Mode):
+  Left hand sweep R->L    -> Left Workspace (3->2->1)  |  Window Mode: Focus Left
+  Right hand sweep L->R   -> Right Workspace (1->2->3) |  Window Mode: Focus Right
+  Sweep Up / Down         -> (Window Mode only) Focus window Above / Below
+  Both hands Push Together-> ZOOM OUT (Enter Window Mode, amber border, see all windows)
+  Both hands Pull Apart   -> ZOOM IN (Maximize selected window, back to Workspace Mode)
+  (Backup: 👈 / 👉 point left/right also work in both modes!)
+
+STATIC POSES (0.2s Instant):
   ☝️  1 Finger Up          -> Mute / Unmute
-  ✋  Open 5-Finger Palm   -> Play / Pause (YouTube / MPRIS)
+  ✋  Open Palm (hold 0.5s)-> Play / Pause (YouTube / MPRIS)
   👍  1 Hand Thumbs Up     -> Volume +10% (hold to repeat)
   👎  1 Hand Thumbs Down   -> Volume -10% (hold to repeat)
   👍👍 2 Hands Thumbs Up    -> Brightness +10% (hold to repeat)
   👎👎 2 Hands Thumbs Down  -> Brightness -10% (hold to repeat)
-  👈  Point Left           -> Left Workspace (3 -> 2 -> 1)
-  👉  Point Right          -> Right Workspace (1 -> 2 -> 3)
   🤙  Shaka ("Call Me")    -> Toggle Voice Transcript (Dictation)
   👌  OK Sign              -> Press Enter / Submit
   ✌️  Peace / V-Sign       -> Focus / Open Antigravity AI Agent
+  📷  Both L-Hands Frame   -> Fullscreen Screenshot (save + clipboard)
   ❌  Crossed Wrists (X)   -> Lock Screen
+
+DELIBERATE POWER (1.0s):
   👐  Both Hands Close x2  -> Shutdown (5s cancelable countdown)
 
   Hotkey Toggle: Super + Shift + H
@@ -106,10 +140,13 @@ Commands:
   toggle     Toggle ON / OFF (same as Super + Shift + H)
   status     Show running state, autostart status, and recent logs
   logs       Stream live gesture detection logs (Ctrl+C to exit)
-  preview    Open live webcam HUD window (pauses service, resumes on Q)
+  preview    Open live Debug HUD with trails & stroke rejection reasons
+  test       Replay recorded clips & streams through the stroke engine
+  calibrate  Fit sweep distance & speed thresholds to your own arm
+  oops       Save the last 4 seconds of live landmarks for tuning
   enable     Enable auto-start on login and start now
   disable    Disable auto-start on login and stop now
-  list       Show the Core 11 gestures cheat sheet
+  list       Show the full V4 gesture cheat sheet
 EOF
     ;;
   *)

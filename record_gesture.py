@@ -15,6 +15,21 @@ import numpy as np
 
 from landmarks import HandTracker, draw_hands
 
+
+def raw_from_result(result) -> np.ndarray:
+    """Raw image-space landmarks (2 hands x 21 x 3), NaN when a hand is missing. Slot 0 = Left, 1 = Right."""
+    arr = np.full((2, 21, 3), np.nan, dtype=np.float32)
+    if result.hand_landmarks:
+        for idx, lm_list in enumerate(result.hand_landmarks):
+            label = "Right"
+            if result.handedness and idx < len(result.handedness) and result.handedness[idx]:
+                label = result.handedness[idx][0].category_name
+            slot = 0 if label == "Left" else 1
+            if not np.isnan(arr[slot, 0, 0]):
+                slot = 1 - slot
+            arr[slot] = [[lm.x, lm.y, lm.z] for lm in lm_list]
+    return arr
+
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 GESTURES_PATH = ROOT / "gestures.json"
@@ -229,12 +244,14 @@ def record_batch(gesture_key: str, count: int, mode: str, frames_override: int |
             if rem <= 0:
                 state = "REC"
                 buf = []
+                raw_buf = []
                 hand_hits = 0
                 tracker.reset_motion()
                 cues.play("go")
             draw_hud(frame, title, g["instruction"], progress, f"{max(1, sec_i)}", (250, 204, 21), hands_str=hands_str)
         elif state == "REC":
             buf.append(feat)
+            raw_buf.append(raw_from_result(result))
             if status["num_hands"] > 0:
                 hand_hits += 1
             ratio = len(buf) / float(target_frames)
@@ -244,6 +261,9 @@ def record_batch(gesture_key: str, count: int, mode: str, frames_override: int |
                 ts_tag = int(time.time() * 1000)
                 fname = out_dir / f"{mode}_{ts_tag}_{len(saved_files)+1:03d}.npy"
                 np.save(fname, arr)
+                raw_dir = ROOT / "data_raw" / gesture_key
+                raw_dir.mkdir(parents=True, exist_ok=True)
+                np.save(raw_dir / fname.name, np.stack(raw_buf, axis=0).astype(np.float32))
                 saved_files.append(fname)
                 q = hand_hits / float(target_frames)
                 clip_qualities.append(q)
@@ -268,6 +288,7 @@ def record_batch(gesture_key: str, count: int, mode: str, frames_override: int |
             removed = saved_files.pop()
             clip_qualities.pop()
             removed.unlink(missing_ok=True)
+            (ROOT / "data_raw" / gesture_key / removed.name).unlink(missing_ok=True)
             print(f"  Deleted last clip ({removed.name}) — redoing!")
             state = "PREP"
             state_t0 = time.monotonic()

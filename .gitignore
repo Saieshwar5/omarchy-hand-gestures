@@ -7,3 +7,4 @@ models/hand_landmarker.task
 models/gesture_model_wave1.onnx
 models/gesture_model_v3.onnx
 *.log
+data_raw/

@@ -26,7 +26,7 @@ np.random.seed(SEED)
 torch.manual_seed(SEED)
 torch.set_num_threads(8)
 
-# 13 Static classes: neutral + 12 core ultra-reliable static poses (including Brightness Up/Down)
+# 14 Static classes: neutral + 13 core ultra-reliable static poses (with Screenshot camera frame!)
 STATIC_SPECS = [
     ("00_neutral", "00_neutral"),
     ("03_lock", "03_lock"),
@@ -41,6 +41,7 @@ STATIC_SPECS = [
     ("20_enter_submit", "20_enter_submit"),
     ("21_point_left", "21_point_left"),
     ("22_point_right", "22_point_right"),
+    ("25_screenshot", "25_screenshot"),
 ]
 
 # Deliberate Dynamic Brain: neutral (including all static poses as hard negatives) + Shutdown
@@ -53,7 +54,7 @@ DYNAMIC_HARD_NEG_FOLDERS = [
     "03_lock", "06_play_pause", "07_mute",
     "08_vol_up", "09_vol_down", "10_bri_up", "11_bri_down",
     "18_open_agent", "19_transcript", "20_enter_submit",
-    "21_point_left", "22_point_right",
+    "21_point_left", "22_point_right", "25_screenshot",
 ]
 
 
@@ -72,7 +73,7 @@ def resample_30(arr: np.ndarray, T: int = 30) -> np.ndarray:
 
 
 # Classes safe to mirror horizontally (Left <-> Right hand + flip X) to double both-hand accuracy!
-MIRROR_SAFE_CIDS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}  # all except 11 (21_point_left) & 12 (22_point_right)
+MIRROR_SAFE_CIDS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13}  # all except 11 (21_point_left) & 12 (22_point_right)
 
 
 def augment_static_frame(vec: np.ndarray, cid: int) -> np.ndarray:
