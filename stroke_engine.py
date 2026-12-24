@@ -1,18 +1,20 @@
-"""Rule-based Stroke & Two-Hand Zoom Engine with One Euro Filtering, Monotonic Segmentation, and Telemetry.
+"""Rule-based Stroke & Peak-Tracking Two-Hand Zoom Engine (V4.1).
 
-Note on MediaPipe handedness with cv2.flip(frame, 1) (mirrored webcam):
-  - MediaPipe assumes an un-mirrored image, so on a mirrored frame:
-      slot 0 (MediaPipe "Left")  = user's PHYSICAL RIGHT HAND (right side of mirrored screen)
-      slot 1 (MediaPipe "Right") = user's PHYSICAL LEFT HAND  (left side of mirrored screen)
-  We expose physical_hand = "R" for slot 0 and "L" for slot 1!
-
-Detected events:
-  - SWEEP_LEFT  : Physical LEFT hand sweeping Right -> Left (dx < 0)
-  - SWEEP_RIGHT : Physical RIGHT hand sweeping Left -> Right (dx > 0)
-  - SWEEP_UP    : Either hand sweeping Up (dy < 0)
-  - SWEEP_DOWN  : Either hand sweeping Down (dy > 0)
-  - ZOOM_OUT    : Both hands pushing symmetrically TOGETHER
-  - ZOOM_IN     : Both hands pulling symmetrically APART
+Upgrades over V4.0:
+  1. Fast One Euro velocity response (d_cutoff=5.0 Hz) + 5-frame pre-roll buffer so
+     every sweep measures from the TRUE start of hand motion instead of the midpoint.
+  2. Option A Horizontal Sweeps: ANY hand sweeping Right->Left = SWEEP_LEFT,
+     ANY hand sweeping Left->Right = SWEEP_RIGHT, with opposite-direction return-stroke
+     blocking (0.85s) so bringing your hand back never double-triggers.
+  3. No brittle 2D `not-open` fist filter on sweeps (natural edge-on sweeps foreshorten
+     2D fingertips); relies on travel, peak speed, straightness, axis dominance, and
+     desk-height guard instead.
+  4. Mode-aware Peak/Valley Two-Hand Zoom:
+     - Tracks rolling 0.65s inter-palm distance peak (for ZOOM_OUT) and valley (for ZOOM_IN)
+     - Spreading your hands wide to get ready for ZOOM_OUT simply updates the peak
+       without locking or blocking!
+     - Controller passes allow_zoom_out / allow_zoom_in / allow_vertical based on
+       Workspace Mode vs Window Mode so ignored vertical lifts NEVER waste cooldown.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ import numpy as np
 
 
 class OneEuroFilter1D:
-    def __init__(self, min_cutoff: float = 1.8, beta: float = 0.08, d_cutoff: float = 1.0):
+    def __init__(self, min_cutoff: float = 2.2, beta: float = 0.15, d_cutoff: float = 5.0):
         self.min_cutoff = min_cutoff
         self.beta = beta
         self.d_cutoff = d_cutoff
@@ -65,9 +67,9 @@ class OneEuroFilter1D:
 
 
 class OneEuroFilter2D:
-    def __init__(self, min_cutoff: float = 1.8, beta: float = 0.08):
-        self.fx = OneEuroFilter1D(min_cutoff=min_cutoff, beta=beta)
-        self.fy = OneEuroFilter1D(min_cutoff=min_cutoff, beta=beta)
+    def __init__(self, min_cutoff: float = 2.2, beta: float = 0.15, d_cutoff: float = 5.0):
+        self.fx = OneEuroFilter1D(min_cutoff=min_cutoff, beta=beta, d_cutoff=d_cutoff)
+        self.fy = OneEuroFilter1D(min_cutoff=min_cutoff, beta=beta, d_cutoff=d_cutoff)
 
     def reset(self):
         self.fx.reset()
@@ -81,26 +83,29 @@ class OneEuroFilter2D:
 
 @dataclasses.dataclass
 class StrokeConfig:
-    start_speed: float = 1.6        # palm-units / s to start a monotonic stroke
-    end_speed: float = 0.7          # palm-units / s to terminate
+    start_speed: float = 1.5        # palm-units / s to start a monotonic stroke
+    end_speed: float = 0.65         # palm-units / s to terminate
     end_frames: int = 2
-    min_duration: float = 0.08
-    max_duration: float = 0.95
-    min_travel_h: float = 1.25      # palm units for horizontal sweep
-    min_travel_v: float = 1.35      # palm units for vertical sweep (rejects desk fidgets)
-    min_peak_speed: float = 2.4     # palm-units / s
+    min_duration: float = 0.07
+    max_duration: float = 1.05
+    min_travel_h: float = 1.10      # palm units for horizontal sweep (measured from pre-roll start)
+    min_travel_v: float = 1.25      # palm units for vertical sweep
+    min_peak_speed: float = 2.0     # palm-units / s
     min_straightness: float = 0.72  # net_disp / path_len
-    min_axis_ratio: float = 1.60    # dominant / secondary axis
-    min_open_ratio: float = 0.30    # works even when hand tilts edge-on during sweep
-    max_palm_y: float = 0.90        # ignore hands resting below desk edge
-    global_refractory: float = 0.40
-    opposite_refractory: float = 0.95
-    # Two-hand Zoom thresholds
-    zoom_in_ratio: float = 1.45
-    zoom_out_ratio: float = 0.68
-    zoom_min_delta: float = 0.85    # min change in inter-palm distance (palm units)
-    zoom_min_sym_speed: float = 0.45
-    zoom_refractory: float = 0.95
+    min_axis_ratio: float = 1.40    # dominant / secondary axis
+    max_palm_y: float = 0.88        # ignore hands resting down at desk edge
+    global_refractory: float = 0.35
+    opposite_refractory: float = 0.85
+    # Two-hand Peak/Valley Zoom thresholds
+    zoom_window_sec: float = 0.70   # rolling lookback window for peak/valley distance
+    zoom_min_dt: float = 0.08       # minimum push/pull duration (rejects 1-frame glitches)
+    zoom_out_min_start: float = 1.65  # hands must start at least this far apart (palm units)
+    zoom_out_ratio: float = 0.65    # dist_now / d_max <= 0.65 (closed by >=35%)
+    zoom_out_min_drop: float = 0.85 # d_max - dist_now >= 0.85 palm units
+    zoom_in_ratio: float = 1.50     # dist_now / d_min >= 1.50 (expanded by >=50%)
+    zoom_in_min_gain: float = 0.90  # dist_now - d_min >= 0.90 palm units
+    zoom_min_hand_move: float = 0.25  # BOTH hands must each move >= 0.25p in opposite directions
+    zoom_refractory: float = 0.75
 
     @classmethod
     def load(cls, path: Path) -> "StrokeConfig":
@@ -119,15 +124,11 @@ OPPOSITE = {
     "SWEEP_RIGHT": "SWEEP_LEFT",
     "SWEEP_UP": "SWEEP_DOWN",
     "SWEEP_DOWN": "SWEEP_UP",
-    "ZOOM_IN": "ZOOM_OUT",
-    "ZOOM_OUT": "ZOOM_IN",
 }
 
 
 def palm_metrics(pts21: np.ndarray) -> tuple[float, float, float, bool]:
-    """From (21, 3) raw image-space landmarks return (cx, cy, palm_size, is_open_hand).
-    Open-hand check works both flat facing camera AND tilted sideways (karate-chop sweep)!
-    """
+    """From (21, 3) raw image-space landmarks return (cx, cy, palm_size, is_open_hand)."""
     palm_pts = pts21[[0, 5, 9, 13, 17], :2]
     cx = float(np.mean(palm_pts[:, 0]))
     cy = float(np.mean(palm_pts[:, 1]))
@@ -143,7 +144,6 @@ def palm_metrics(pts21: np.ndarray) -> tuple[float, float, float, bool]:
         tip_ratios.append(d_tip / palm_size)
         if d_tip > d_pip * 1.05:
             extended += 1
-    # Open hand if >=3 fingers extended OR average fingertip reach clearly open (not a fist)
     is_open = (extended >= 3) or (float(np.mean(tip_ratios)) >= 1.45)
     return cx, cy, palm_size, is_open
 
@@ -168,25 +168,25 @@ class HandSlotState:
     filt: OneEuroFilter2D = dataclasses.field(default_factory=OneEuroFilter2D)
     palm_ema: float | None = None
     missing_frames: int = 0
+    # Pre-roll buffer captures the true start of motion before speed crosses threshold
+    preroll: collections.deque = dataclasses.field(default_factory=lambda: collections.deque(maxlen=6))
     # Monotonic active stroke
     active: bool = False
     axis: str | None = None      # "H" or "V" locked once motion begins
     sign: int = 0                # -1 or +1 along locked axis
     slow_frames: int = 0
-    samples: list = dataclasses.field(default_factory=list)  # (t, x, y, palm, is_open)
+    samples: list = dataclasses.field(default_factory=list)  # (t, x, y, palm)
     peak_speed: float = 0.0
     trail: collections.deque = dataclasses.field(default_factory=lambda: collections.deque(maxlen=28))
     last_speed: float = 0.0
     last_pos: tuple[float, float] | None = None
-    last_open: bool = False
 
 
 class StrokeEngine:
-    """Monotonic-segment Stroke & Two-Hand Symmetric Zoom Engine."""
+    """Fast Pre-Roll Monotonic Stroke & Peak/Valley Two-Hand Zoom Engine."""
 
     def __init__(self, cfg: StrokeConfig | None = None):
         self.cfg = cfg or StrokeConfig()
-        # Note: on mirrored webcam frame: slot 0 = physical RIGHT hand, slot 1 = physical LEFT hand
         self.slots = [HandSlotState(), HandSlotState()]
         self.last_event_time = -10.0
         self.last_event_name: str | None = None
@@ -194,24 +194,22 @@ class StrokeEngine:
         self.last_reject_reason: str = ""
         self.last_reject_until: float = 0.0
 
-        # Two-hand Zoom episode state
-        self.zoom_active = False
-        self.zoom_dir: str | None = None
-        self.zoom_t0 = 0.0
-        self.zoom_d0 = 0.0
-        self.zoom_slow_frames = 0
-        self.zoom_d_filt = OneEuroFilter1D(min_cutoff=2.0, beta=0.05)
+        # Two-hand Zoom peak/valley rolling history: (t, dist_hat, x_left, x_right, avg_palm)
+        self.zoom_hist: collections.deque = collections.deque(maxlen=40)
+        self.zoom_d_filt = OneEuroFilter1D(min_cutoff=3.5, beta=0.12, d_cutoff=5.0)
+        self.zoom_missing = 0
+        self.zoom_vel = 0.0
 
     def reset(self):
         for s in self.slots:
             s.filt.reset()
             s.palm_ema = None
             s.missing_frames = 0
+            s.preroll.clear()
             self._clear_stroke(s)
             s.trail.clear()
             s.last_speed = 0.0
             s.last_pos = None
-            s.last_open = False
         self._reset_zoom()
 
     @staticmethod
@@ -224,10 +222,10 @@ class StrokeEngine:
         st.peak_speed = 0.0
 
     def _reset_zoom(self):
-        self.zoom_active = False
-        self.zoom_dir = None
-        self.zoom_slow_frames = 0
+        self.zoom_hist.clear()
         self.zoom_d_filt.reset()
+        self.zoom_missing = 0
+        self.zoom_vel = 0.0
 
     def _set_reject(self, reason: str, t: float):
         self.last_reject_reason = reason
@@ -250,11 +248,45 @@ class StrokeEngine:
         self.last_reject_reason = ""
 
     def is_moving(self) -> bool:
-        if self.zoom_active:
+        if abs(self.zoom_vel) >= 1.3:
             return True
-        return any(s.active or s.last_speed >= self.cfg.start_speed * 0.85 for s in self.slots)
+        return any(s.active or s.last_speed >= self.cfg.start_speed * 0.90 for s in self.slots)
 
-    def update(self, raw_2x21x3: np.ndarray, t: float) -> tuple[str | None, dict]:
+    def _start_stroke_with_preroll(self, st: HandSlotState, axis: str, sign: int, cur_sample: tuple, speed_p: float):
+        st.active = True
+        st.axis = axis
+        st.sign = sign
+        st.slow_frames = 0
+        st.peak_speed = speed_p
+
+        # Walk backward through preroll to grab the true start of this monotonic motion
+        t_now = cur_sample[0]
+        coord_idx = 1 if axis == "H" else 2
+        picked = [cur_sample]
+        prev = cur_sample
+        for cand in reversed(st.preroll):
+            if t_now - cand[0] > 0.18:
+                break
+            delta = (prev[coord_idx] - cand[coord_idx]) * sign
+            # Include frames that moved in the same direction (or the stationary anchor right before)
+            if delta >= -0.008:
+                picked.append(cand)
+                prev = cand
+                if delta < 0.004:
+                    break  # Reached the pre-motion anchor!
+            else:
+                break
+        picked.reverse()
+        st.samples = picked
+
+    def update(
+        self,
+        raw_2x21x3: np.ndarray,
+        t: float,
+        allow_zoom_out: bool = True,
+        allow_zoom_in: bool = True,
+        allow_vertical: bool = True,
+    ) -> tuple[str | None, dict]:
         present = []
         frame_info = [None, None]
 
@@ -265,9 +297,10 @@ class StrokeEngine:
                 st.missing_frames += 1
                 st.last_speed = 0.0
                 if st.missing_frames >= 3:
-                    ev = self._evaluate_stroke(idx, t, final=True) if st.active else None
+                    ev = self._evaluate_stroke(idx, t, final=True, allow_vertical=allow_vertical) if st.active else None
                     st.filt.reset()
                     st.palm_ema = None
+                    st.preroll.clear()
                     st.trail.clear()
                     st.last_pos = None
                     if ev is not None:
@@ -275,8 +308,8 @@ class StrokeEngine:
                 continue
 
             st.missing_frames = 0
-            cx, cy, palm, is_open = palm_metrics(pts)
-            st.palm_ema = palm if st.palm_ema is None else (0.25 * palm + 0.75 * st.palm_ema)
+            cx, cy, palm, _ = palm_metrics(pts)
+            st.palm_ema = palm if st.palm_ema is None else (0.30 * palm + 0.70 * st.palm_ema)
             xh, yh, vx, vy = st.filt.update(cx, cy, t)
             vx_p = vx / st.palm_ema
             vy_p = vy / st.palm_ema
@@ -284,118 +317,136 @@ class StrokeEngine:
 
             st.last_speed = speed_p
             st.last_pos = (xh, yh)
-            st.last_open = is_open
             st.trail.append((xh, yh))
             present.append(idx)
-            frame_info[idx] = (xh, yh, vx_p, vy_p, speed_p, st.palm_ema, is_open)
+            frame_info[idx] = (xh, yh, vx_p, vy_p, speed_p, st.palm_ema)
 
-        # ==================== 1. TWO-HAND SYMMETRIC ZOOM ====================
+        # ==================== 1. TWO-HAND PEAK/VALLEY ZOOM ====================
         if len(present) == 2:
+            self.zoom_missing = 0
             for idx in (0, 1):
                 self._clear_stroke(self.slots[idx])
+                self.slots[idx].preroll.clear()
 
-            lx, ly, lvx, _, _, l_palm, l_open = frame_info[0]
-            rx, ry, rvx, _, _, r_palm, r_open = frame_info[1]
-            avg_palm = max(0.5 * (l_palm + r_palm), 0.04)
-
-            raw_dist = abs(rx - lx) / avg_palm
-            dist_hat, d_vel = self.zoom_d_filt.update(raw_dist, t)
-
-            # Determine which hand is physically on the left side of the mirrored screen
-            left_vx = lvx if lx < rx else rvx
-            right_vx = rvx if lx < rx else lvx
-            sym_out = (left_vx < -self.cfg.zoom_min_sym_speed) and (right_vx > self.cfg.zoom_min_sym_speed)
-            sym_in = (left_vx > self.cfg.zoom_min_sym_speed) and (right_vx < -self.cfg.zoom_min_sym_speed)
-
-            if not self.zoom_active:
-                if (l_open and r_open) and ly < self.cfg.max_palm_y and ry < self.cfg.max_palm_y:
-                    if sym_out and d_vel > 1.0:
-                        self.zoom_active = True
-                        self.zoom_dir = "IN"
-                        self.zoom_t0 = t
-                        self.zoom_d0 = max(dist_hat, 0.35)
-                        self.zoom_slow_frames = 0
-                    elif sym_in and d_vel < -1.0 and dist_hat >= 1.2:
-                        self.zoom_active = True
-                        self.zoom_dir = "OUT"
-                        self.zoom_t0 = t
-                        self.zoom_d0 = max(dist_hat, 0.5)
-                        self.zoom_slow_frames = 0
+            x0, y0, _, _, _, p0 = frame_info[0]
+            x1, y1, _, _, _, p1 = frame_info[1]
+            # Sort left-on-screen vs right-on-screen regardless of slot swap
+            if x0 <= x1:
+                xl, yl, xr, yr = x0, y0, x1, y1
             else:
-                dt = t - self.zoom_t0
-                ratio = dist_hat / max(self.zoom_d0, 0.35)
-                delta = dist_hat - self.zoom_d0
+                xl, yl, xr, yr = x1, y1, x0, y0
 
-                if self.zoom_dir == "IN" and ratio >= self.cfg.zoom_in_ratio and delta >= self.cfg.zoom_min_delta and dt >= 0.10:
-                    ok_fire, why = self._can_fire("ZOOM_IN", t)
-                    self._reset_zoom()
-                    if ok_fire:
-                        self._record_fire("ZOOM_IN", t)
-                        return "ZOOM_IN", self._debug_state(t)
-                    self._set_reject(f"ZOOM_IN:{why}", t)
-                elif self.zoom_dir == "OUT" and ratio <= self.cfg.zoom_out_ratio and (-delta) >= self.cfg.zoom_min_delta and dt >= 0.10:
-                    ok_fire, why = self._can_fire("ZOOM_OUT", t)
-                    self._reset_zoom()
-                    if ok_fire:
-                        self._record_fire("ZOOM_OUT", t)
-                        return "ZOOM_OUT", self._debug_state(t)
-                    self._set_reject(f"ZOOM_OUT:{why}", t)
-                elif dt > 0.95:
-                    self._set_reject(f"zoom-timeout(r={ratio:.2f},d={delta:+.2f})", t)
-                    self._reset_zoom()
-                else:
-                    if abs(d_vel) < 0.45:
-                        self.zoom_slow_frames += 1
-                        if self.zoom_slow_frames >= 4:
-                            self._set_reject(f"zoom-short(r={ratio:.2f},d={delta:+.2f})", t)
-                            self._reset_zoom()
-                    else:
-                        self.zoom_slow_frames = 0
+            avg_palm = max(0.5 * (p0 + p1), 0.04)
+            raw_dist = (xr - xl) / avg_palm
+            dist_hat, d_vel = self.zoom_d_filt.update(raw_dist, t)
+            self.zoom_vel = d_vel
+
+            # Only record history when hands aren't resting at the very bottom desk edge
+            if max(yl, yr) < self.cfg.max_palm_y + 0.04:
+                self.zoom_hist.append((t, dist_hat, xl, xr, avg_palm))
+            while self.zoom_hist and (t - self.zoom_hist[0][0] > self.cfg.zoom_window_sec):
+                self.zoom_hist.popleft()
+
+            if len(self.zoom_hist) >= 4 and max(yl, yr) < self.cfg.max_palm_y + 0.04:
+                # --- Check ZOOM_OUT (pushing both hands TOGETHER from recent peak) ---
+                if allow_zoom_out and d_vel < -0.5:
+                    peak = max(self.zoom_hist, key=lambda h: h[1])
+                    t_pk, d_pk, xl_pk, xr_pk, palm_pk = peak
+                    dt_pk = t - t_pk
+                    if dt_pk >= self.cfg.zoom_min_dt and d_pk >= self.cfg.zoom_out_min_start:
+                        ratio = dist_hat / max(d_pk, 0.35)
+                        drop = d_pk - dist_hat
+                        ref_palm = 0.5 * (avg_palm + palm_pk)
+                        l_in = (xl - xl_pk) / ref_palm
+                        r_in = (xr_pk - xr) / ref_palm
+                        if (
+                            ratio <= self.cfg.zoom_out_ratio
+                            and drop >= self.cfg.zoom_out_min_drop
+                            and l_in >= self.cfg.zoom_min_hand_move
+                            and r_in >= self.cfg.zoom_min_hand_move
+                        ):
+                            ok_fire, why = self._can_fire("ZOOM_OUT", t)
+                            self.zoom_hist.clear()
+                            if ok_fire:
+                                self._record_fire("ZOOM_OUT", t)
+                                return "ZOOM_OUT", self._debug_state(t)
+                            self._set_reject(f"ZOOM_OUT:{why}", t)
+
+                # --- Check ZOOM_IN (pulling both hands APART from recent valley) ---
+                if allow_zoom_in and d_vel > 0.5:
+                    valley = min(self.zoom_hist, key=lambda h: h[1])
+                    t_vl, d_vl, xl_vl, xr_vl, palm_vl = valley
+                    dt_vl = t - t_vl
+                    if dt_vl >= self.cfg.zoom_min_dt:
+                        ratio = dist_hat / max(d_vl, 0.50)
+                        gain = dist_hat - d_vl
+                        ref_palm = 0.5 * (avg_palm + palm_vl)
+                        l_out = (xl_vl - xl) / ref_palm
+                        r_out = (xr - xr_vl) / ref_palm
+                        if (
+                            ratio >= self.cfg.zoom_in_ratio
+                            and gain >= self.cfg.zoom_in_min_gain
+                            and l_out >= self.cfg.zoom_min_hand_move
+                            and r_out >= self.cfg.zoom_min_hand_move
+                        ):
+                            ok_fire, why = self._can_fire("ZOOM_IN", t)
+                            self.zoom_hist.clear()
+                            if ok_fire:
+                                self._record_fire("ZOOM_IN", t)
+                                return "ZOOM_IN", self._debug_state(t)
+                            self._set_reject(f"ZOOM_IN:{why}", t)
 
             return None, self._debug_state(t)
 
-        if self.zoom_active:
-            self._reset_zoom()
+        # Reset two-hand zoom history if one/both hands disappeared for >= 4 frames
+        self.zoom_vel = 0.0
+        if self.zoom_hist:
+            self.zoom_missing += 1
+            if self.zoom_missing >= 4:
+                self._reset_zoom()
 
-        # ==================== 2. ONE-HAND MONOTONIC STROKES ====================
+        # ==================== 2. ONE-HAND PRE-ROLL MONOTONIC STROKES ====================
         if len(present) == 1:
             idx = present[0]
             st = self.slots[idx]
-            xh, yh, vx_p, vy_p, speed_p, palm, is_open = frame_info[idx]
+            xh, yh, vx_p, vy_p, speed_p, palm = frame_info[idx]
+            cur_sample = (t, xh, yh, palm)
 
             if not st.active:
                 if speed_p >= self.cfg.start_speed and yh < self.cfg.max_palm_y:
-                    st.active = True
-                    st.axis = "H" if abs(vx_p) >= abs(vy_p) else "V"
-                    st.sign = (-1 if vx_p < 0 else 1) if st.axis == "H" else (-1 if vy_p < 0 else 1)
-                    st.slow_frames = 0
-                    st.peak_speed = speed_p
-                    st.samples = [(t, xh, yh, palm, is_open)]
+                    axis = "H" if abs(vx_p) >= abs(vy_p) else "V"
+                    sign = (-1 if vx_p < 0 else 1) if axis == "H" else (-1 if vy_p < 0 else 1)
+                    if axis == "V" and not allow_vertical:
+                        st.preroll.append(cur_sample)
+                        return None, self._debug_state(t)
+                    self._start_stroke_with_preroll(st, axis, sign, cur_sample, speed_p)
+                else:
+                    st.preroll.append(cur_sample)
             else:
                 axis_v = vx_p if st.axis == "H" else vy_p
-                reversed_dir = (axis_v * st.sign) < -0.5
+                reversed_dir = (axis_v * st.sign) < -0.55
 
-                # If user reversed direction (starting return stroke), evaluate the peak segment BEFORE adding return!
                 if reversed_dir:
-                    ev = self._evaluate_stroke(idx, t, final=True)
+                    ev = self._evaluate_stroke(idx, t, final=True, allow_vertical=allow_vertical)
+                    st.preroll.clear()
+                    st.preroll.append(cur_sample)
                     if ev is not None:
                         return ev, self._debug_state(t)
-                    # Start fresh monotonic segment in the new direction if fast enough
                     if speed_p >= self.cfg.start_speed and yh < self.cfg.max_palm_y:
-                        st.active = True
-                        st.axis = "H" if abs(vx_p) >= abs(vy_p) else "V"
-                        st.sign = (-1 if vx_p < 0 else 1) if st.axis == "H" else (-1 if vy_p < 0 else 1)
-                        st.peak_speed = speed_p
-                        st.samples = [(t, xh, yh, palm, is_open)]
+                        axis = "H" if abs(vx_p) >= abs(vy_p) else "V"
+                        sign = (-1 if vx_p < 0 else 1) if axis == "H" else (-1 if vy_p < 0 else 1)
+                        if not (axis == "V" and not allow_vertical):
+                            self._start_stroke_with_preroll(st, axis, sign, cur_sample, speed_p)
                     return None, self._debug_state(t)
 
-                st.samples.append((t, xh, yh, palm, is_open))
+                st.samples.append(cur_sample)
                 st.peak_speed = max(st.peak_speed, speed_p)
                 dt = t - st.samples[0][0]
 
-                # Instant mid-stroke fire once monotonic travel + straightness + open palm cleanly pass!
-                ev = self._evaluate_stroke(idx, t, final=False)
+                # Instant mid-stroke fire once monotonic travel + straightness cleanly pass
+                ev = self._evaluate_stroke(idx, t, final=False, allow_vertical=allow_vertical)
                 if ev is not None:
+                    st.preroll.clear()
                     return ev, self._debug_state(t)
 
                 if speed_p < self.cfg.end_speed:
@@ -404,13 +455,15 @@ class StrokeEngine:
                     st.slow_frames = 0
 
                 if st.slow_frames >= self.cfg.end_frames or dt >= self.cfg.max_duration:
-                    ev = self._evaluate_stroke(idx, t, final=True)
+                    ev = self._evaluate_stroke(idx, t, final=True, allow_vertical=allow_vertical)
+                    st.preroll.clear()
+                    st.preroll.append(cur_sample)
                     if ev is not None:
                         return ev, self._debug_state(t)
 
         return None, self._debug_state(t)
 
-    def _evaluate_stroke(self, idx: int, t: float, final: bool) -> str | None:
+    def _evaluate_stroke(self, idx: int, t: float, final: bool, allow_vertical: bool = True) -> str | None:
         st = self.slots[idx]
         samples = st.samples
         peak_speed = st.peak_speed
@@ -424,13 +477,18 @@ class StrokeEngine:
         if len(samples) < 4:
             return reject("too-few-frames")
 
-        t0, x0, y0, _, _ = samples[0]
-        t1, x1, y1, _, _ = samples[-1]
+        t0, x0, y0, _ = samples[0]
+        t1, x1, y1, _ = samples[-1]
         dur = t1 - t0
         if dur < self.cfg.min_duration:
             return reject(f"too-fast({dur:.2f}s)")
         if dur > self.cfg.max_duration:
             return reject(f"bad-dur({dur:.2f}s)")
+
+        # Reject desk-level fidgeting
+        mean_y = float(np.mean([s[2] for s in samples]))
+        if mean_y > self.cfg.max_palm_y:
+            return reject(f"too-low(y={mean_y:.2f})")
 
         med_palm = max(float(np.median([s[3] for s in samples])), 0.04)
         dx = (x1 - x0) / med_palm
@@ -441,29 +499,23 @@ class StrokeEngine:
         for a, b in zip(samples, samples[1:]):
             path_len += math.hypot(b[1] - a[1], b[2] - a[2]) / med_palm
         straightness = net_disp / max(path_len, 1e-4)
-        open_ratio = sum(1 for s in samples if s[4]) / float(len(samples))
 
         if peak_speed < self.cfg.min_peak_speed:
             return reject(f"slow(pk={peak_speed:.1f})")
         if straightness < self.cfg.min_straightness:
             return reject(f"curved({straightness:.2f})")
-        if open_ratio < self.cfg.min_open_ratio:
-            return reject(f"not-open({open_ratio:.2f})")
 
         adx, ady = abs(dx), abs(dy)
-        # Note: slot 0 = physical RIGHT hand, slot 1 = physical LEFT hand (mirrored webcam!)
+        # Option A: ANY hand moving Right->Left = SWEEP_LEFT, Left->Right = SWEEP_RIGHT
         if adx >= ady * self.cfg.min_axis_ratio:
             if adx < self.cfg.min_travel_h:
                 return reject(f"short-H({adx:.2f}p)")
-            if dx < 0:
-                if idx != 1:  # Must be physical LEFT hand (slot 1)
-                    return reject("phys-R-return-left")
-                event = "SWEEP_LEFT"
-            else:
-                if idx != 0:  # Must be physical RIGHT hand (slot 0)
-                    return reject("phys-L-return-right")
-                event = "SWEEP_RIGHT"
+            event = "SWEEP_LEFT" if dx < 0 else "SWEEP_RIGHT"
         elif ady >= adx * self.cfg.min_axis_ratio:
+            if not allow_vertical:
+                if final:
+                    self._clear_stroke(st)
+                return None
             if ady < self.cfg.min_travel_v:
                 return reject(f"short-V({ady:.2f}p)")
             event = "SWEEP_UP" if dy < 0 else "SWEEP_DOWN"
@@ -484,6 +536,6 @@ class StrokeEngine:
             "trails": [list(s.trail) for s in self.slots],
             "speeds": [s.last_speed for s in self.slots],
             "active": [s.active for s in self.slots],
-            "zoom_active": self.zoom_active,
+            "zoom_active": abs(self.zoom_vel) >= 1.3,
             "reject": self.last_reject_reason if t < self.last_reject_until else "",
         }

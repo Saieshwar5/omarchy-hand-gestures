@@ -17,15 +17,14 @@ MODEL_PATH = ROOT / "models" / "hand_landmarker.task"
 CFG_PATH = ROOT / "stroke_config.json"
 
 
-def capture_sweeps(cap, tracker, win, prompt: str, phys_slot: int, expect_sign: int, reps: int = 4):
+def capture_sweeps(cap, tracker, win, prompt: str, expect_sign: int, reps: int = 4):
     travels, peaks = [], []
     print(f"\n{prompt} ({reps} reps)")
-    t_phase = time.monotonic()
-    last_x = None
-    seg_x0 = None
-    seg_t0 = 0.0
-    seg_peak = 0.0
-    seg_palm = 0.15
+    last_x = [None, None]
+    seg_x0 = [None, None]
+    seg_t0 = [0.0, 0.0]
+    seg_peak = [0.0, 0.0]
+    seg_palm = [0.15, 0.15]
     cooldown_until = 0.0
 
     while len(travels) < reps:
@@ -37,31 +36,32 @@ def capture_sweeps(cap, tracker, win, prompt: str, phys_slot: int, expect_sign: 
         raw = raw_from_mediapipe(result)
         now = time.monotonic()
 
-        pts = raw[phys_slot]
-        if not np.isnan(pts[0, 0]) and now >= cooldown_until:
-            cx, cy, palm, _ = palm_metrics(pts)
-            if last_x is not None:
-                vx = (cx - last_x) / (0.033 * max(palm, 0.04))
-                if seg_x0 is None:
-                    if vx * expect_sign > 1.8:
-                        seg_x0 = cx
-                        seg_t0 = now
-                        seg_peak = abs(vx)
-                        seg_palm = palm
-                else:
-                    seg_peak = max(seg_peak, abs(vx))
-                    disp = (cx - seg_x0) * expect_sign / max(seg_palm, 0.04)
-                    if vx * expect_sign < 0.4 or (now - seg_t0) > 0.8:
-                        if disp >= 0.8:
-                            travels.append(disp)
-                            peaks.append(seg_peak)
-                            print(f"  Rep {len(travels)}/{reps}: travel={disp:.2f}p, peak={seg_peak:.1f}p/s")
-                            cooldown_until = now + 0.8
-                        seg_x0 = None
-            last_x = cx
-        else:
-            last_x = None
-            seg_x0 = None
+        for slot in (0, 1):
+            pts = raw[slot]
+            if not np.isnan(pts[0, 0]) and now >= cooldown_until:
+                cx, cy, palm, _ = palm_metrics(pts)
+                if last_x[slot] is not None:
+                    vx = (cx - last_x[slot]) / (0.033 * max(palm, 0.04))
+                    if seg_x0[slot] is None:
+                        if vx * expect_sign > 1.6:
+                            seg_x0[slot] = cx
+                            seg_t0[slot] = now
+                            seg_peak[slot] = abs(vx)
+                            seg_palm[slot] = palm
+                    else:
+                        seg_peak[slot] = max(seg_peak[slot], abs(vx))
+                        disp = (cx - seg_x0[slot]) * expect_sign / max(seg_palm[slot], 0.04)
+                        if vx * expect_sign < 0.4 or (now - seg_t0[slot]) > 0.8:
+                            if disp >= 0.8:
+                                travels.append(disp)
+                                peaks.append(seg_peak[slot])
+                                print(f"  Rep {len(travels)}/{reps}: travel={disp:.2f}p, peak={seg_peak[slot]:.1f}p/s")
+                                cooldown_until = now + 0.8
+                            seg_x0[slot] = None
+                last_x[slot] = cx
+            else:
+                last_x[slot] = None
+                seg_x0[slot] = None
 
         draw_hands(frame, result)
         h, w = frame.shape[:2]
@@ -89,11 +89,10 @@ def main():
     cv2.resizeWindow(win, 840, 630)
 
     try:
-        # slot 1 = physical LEFT hand (dx < 0), slot 0 = physical RIGHT hand (dx > 0)
-        tl, pl = capture_sweeps(cap, tracker, win, "LEFT hand sweep RIGHT -> LEFT", phys_slot=1, expect_sign=-1, reps=4)
+        tl, pl = capture_sweeps(cap, tracker, win, "ANY hand sweep RIGHT -> LEFT", expect_sign=-1, reps=4)
         if tl is None:
             return
-        tr, pr = capture_sweeps(cap, tracker, win, "RIGHT hand sweep LEFT -> RIGHT", phys_slot=0, expect_sign=+1, reps=4)
+        tr, pr = capture_sweeps(cap, tracker, win, "ANY hand sweep LEFT -> RIGHT", expect_sign=+1, reps=4)
         if tr is None:
             return
     finally:

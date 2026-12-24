@@ -139,10 +139,24 @@ class HyprIPC:
         print(f"[EXEC] hypr dispatch {expr}")
         self.send(f"dispatch {expr}")
 
-    def keyword(self, key: str, val: str, dry_run: bool = False):
+    def set_active_border(self, rgba_str: str, dry_run: bool = False):
         if dry_run:
             return
-        self.send(f"keyword {key} {val}")
+        self.send(f'eval hl.config({{ general = {{ col = {{ active_border = "{rgba_str}" }} }} }})')
+
+    def get_active_border(self) -> str:
+        """Read current active_border gradient/color and convert ARGB hex to rgba(RRGGBBAA)."""
+        try:
+            opt = self.json_query("getoption general:col.active_border")
+            grad = opt.get("gradient", "")
+            tok = grad.split()[0] if grad else ""
+            if len(tok) == 8:
+                # Hyprland reports ARGB hex (e.g. ff7fbbb3) -> rgba(7fbbb3ff)
+                aa, rrggbb = tok[:2], tok[2:]
+                return f"rgba({rrggbb}{aa})"
+        except Exception:
+            pass
+        return "rgba(7fbbb3ff)"
 
     def json_query(self, req: str) -> dict:
         try:
@@ -267,25 +281,27 @@ class NavigationController:
         self.dry_run = dry_run
         self.window_mode = False
         self.last_win_activity = 0.0
+        self.saved_border = self.DEFAULT_BORDER
 
     def tick(self, now: float):
         if self.window_mode and (now - self.last_win_activity >= self.WINDOW_MODE_TIMEOUT):
             self._exit_window_mode(maximize=False, reason="timeout")
 
     def _enter_window_mode(self, now: float):
+        self.saved_border = self.hypr.get_active_border()
         aw = self.hypr.json_query("activewindow")
         if int(aw.get("fullscreen", 0)) != 0:
             self.hypr.dispatch('hl.dsp.window.fullscreen({ mode = "maximized" })', self.dry_run)
         self.window_mode = True
         self.last_win_activity = now
-        self.hypr.keyword("general:col.active_border", self.WINDOW_MODE_BORDER, self.dry_run)
+        self.hypr.set_active_border(self.WINDOW_MODE_BORDER, self.dry_run)
         self.sfx.play("mode_on")
         notify("Window Mode", "Sweep L / R / U / D to pick window · Pull Apart to Zoom In", timeout_ms=2200)
         print("[MODE] Entered WINDOW MODE (amber border)")
 
     def _exit_window_mode(self, maximize: bool, reason: str = "zoom_in"):
         self.window_mode = False
-        self.hypr.keyword("general:col.active_border", self.DEFAULT_BORDER, self.dry_run)
+        self.hypr.set_active_border(self.saved_border, self.dry_run)
         if maximize:
             aw = self.hypr.json_query("activewindow")
             if int(aw.get("fullscreen", 0)) == 0:
@@ -371,7 +387,7 @@ class NavigationController:
 
     def force_restore_border(self):
         if self.window_mode:
-            self.hypr.keyword("general:col.active_border", self.DEFAULT_BORDER, self.dry_run)
+            self.hypr.set_active_border(self.saved_border, self.dry_run)
             self.window_mode = False
 
 
@@ -583,8 +599,18 @@ def main():
                     seq_buf.clear()
 
             # ==================== 1. STROKE & TWO-HAND ZOOM ENGINE ====================
-            stroke_ev, stroke_dbg = stroke_eng.update(raw_pts, now)
+            # Mode-aware gating:
+            #   - Workspace Mode: allow ZOOM_OUT (push together) + H sweeps; ignore V lifts & ZOOM_IN setup
+            #   - Window Mode:    allow ZOOM_IN (pull apart) + H & V sweeps
+            stroke_ev, stroke_dbg = stroke_eng.update(
+                raw_pts,
+                now,
+                allow_zoom_out=not nav.window_mode,
+                allow_zoom_in=nav.window_mode,
+                allow_vertical=nav.window_mode,
+            )
             if stroke_ev is not None and pending_shutdown is None:
+                print(f"[STROKE] {stroke_ev} (mode={'WINDOW' if nav.window_mode else 'WORKSPACE'})")
                 nav.handle_stroke(stroke_ev, now)
                 last_banner = f"STROKE: {stroke_ev}"
                 banner_until = now + 1.6
@@ -597,7 +623,7 @@ def main():
             shut_prob = 0.0
 
             # ==================== 2. DELIBERATE 1.0s SHUTDOWN BRAIN ====================
-            if len(seq_buf) == SEQ_LEN and status["num_hands"] == 2 and pending_shutdown is None and not stroke_eng.zoom_active:
+            if len(seq_buf) == SEQ_LEN and status["num_hands"] == 2 and pending_shutdown is None and not stroke_dbg["zoom_active"]:
                 seq_2d = np.stack(seq_buf, axis=0).astype(np.float32)
                 d_probs = softmax(dynamic_sess.run(None, {dynamic_in: seq_2d[None]})[0][0])
                 shut_prob = float(d_probs[1])
